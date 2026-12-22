@@ -1,488 +1,123 @@
-# Labor Force Survey 2016: Employment Status Classification
+# Labor Force Survey 2016: Predicting Employment Status
 
-**Course Project – Data Science / Machine Learning**
+A machine learning course project on the Philippine Statistics Authority's **Labor Force Survey (LFS), April 2016 Public Use File**. It explores the survey data, then trains three models to predict whether a person is employed, unemployed, or not in the labor force.
 
-This repository contains a machine learning analysis of the **Philippine Labor Force Survey (LFS) April 2016 Public Use File**.
-The project focuses on predicting an individual's **employment status** using demographic, education, and labor market variables.
+> **Read this first.** The models score up to 99% accuracy, but that number is misleading. Some of the inputs reveal the answer (data leakage). See [Why the scores are too good](#why-the-scores-are-too-good).
 
-The analysis includes:
+## At a glance
 
-* Data cleaning and preprocessing
-* Exploratory Data Analysis (EDA)
-* Feature preparation
-* Dimensionality reduction
-* Supervised machine learning classification
-* Model evaluation and visualization
+| | |
+|---|---|
+| **Question** | Can survey answers predict a person's employment status? |
+| **Data** | 180,862 people and 50 columns in the raw file; 92,058 people aged 15–65 after cleaning |
+| **Target** | `PUFNEWEMPSTAT`: 1 = Employed, 2 = Unemployed, 3 = Not in the Labor Force |
+| **Models** | Multinomial logistic regression, XGBoost, Categorical Naive Bayes |
+| **Setup** | 60/20/20 stratified split, random search tuned on macro F1 |
+| **Main lesson** | A near-perfect score on survey data is a reason to look for leakage |
 
----
+After cleaning, 59.6% of the sample is employed, 37.1% is not in the labor force and 3.3% is unemployed.
 
-# Project Overview
+## Results
 
-The objective of this project is to build a **classification model** capable of predicting an individual's **employment status** using survey microdata.
+Test set scores, as printed in the notebook. Macro F1 gives each of the three classes equal weight, so it is more useful here than accuracy.
 
-The target variable is:
+**Run 1: all selected features** (92,058 people; 18,412 in the test set)
 
-**`PUFNEWEMPSTAT` — New Employment Criteria**
+| Model | Accuracy | Macro F1 | Unemployed: precision | Unemployed: recall |
+|---|---|---|---|---|
+| Always predict "employed" | 60% | 0.25 | n/a | 0.00 |
+| Logistic regression | 98% | 0.93 | 0.76 | 0.89 |
+| XGBoost | 99% | 0.93 | 0.72 | 0.96 |
+| Categorical Naive Bayes | 94% | 0.71 | 0.30 | 0.20 |
 
-| Class | Label                  | Meaning                                                    |
-| ----- | ---------------------- | ---------------------------------------------------------- |
-| 1     | Employed               | Engaged in any economic activity during the reference week |
-| 2     | Unemployed             | Not working but actively looking and available for work    |
-| 3     | Not in the Labor Force | Not employed and not seeking work                          |
+**Run 2: after removing region and province** (52,960 people; 10,592 in the test set)
 
-Predicting employment status can provide insights into **labor market structure, demographic patterns, and employment dynamics** in the Philippines.
+| Model | Accuracy | Macro F1 | Unemployed: precision | Unemployed: recall |
+|---|---|---|---|---|
+| Always predict "employed" | 54% | 0.23 | n/a | 0.00 |
+| Logistic regression (also without the job columns) | 75% | 0.77 | 0.66 | 1.00 |
+| XGBoost | 99% | 0.94 | 0.79 | 0.89 |
+| Categorical Naive Bayes | 95% | 0.66 | 0.45 | 0.02 |
 
----
+The two runs use different groups of people, so do not compare them directly. See [Known problems](#known-problems).
 
-# Dataset
+## Why the scores are too good
 
-## Source
+The survey only asks some questions to some people. If you have a job, you are asked about your occupation. If you do not, you are asked whether you are looking for one. Whether an answer is blank can therefore reveal the person's status.
 
-Philippine Statistics Authority (PSA)
-Labor Force Survey (LFS) – April 2016 Public Use File
+- **Job columns.** Occupation, industry, nature of employment and class of worker are blank for exactly 37,178 people. That is the number of people who are unemployed (3,030) plus those not in the labor force (34,148).
+- **Job-search columns.** The notebook adds flags for whether questions such as "available for work?" were answered. Those questions are only asked to people without a job.
 
-The Labor Force Survey is a **nationwide quarterly household survey** that collects data on:
+The project removed the most obvious columns ("did you work last week?", "did you have a job?", "did you look for work?") but kept the ones above. In run 2, logistic regression no longer used the four job columns, and its accuracy fell from 98% to 75%. Even that score still uses the job-search flags.
 
-* employment
-* unemployment
-* labor force participation
-* demographic characteristics
+**No leak-free score has been measured yet.** An honest version would use only facts that everyone was asked about, such as age, sex, education, marital status, household and location. Its scores should be much lower.
 
-The survey is conducted using **face-to-face household interviews**.
+## What the data shows
 
----
+These are counts from the cleaned sample. They are not weighted, so they do not describe the whole Philippine population.
 
-## Dataset Characteristics
+- **Sex:** about 75% of men in the sample are employed, compared with about 43% of women. Most of the gap is women who are not in the labor force.
+- **Age:** people aged 15–19 are mostly not in the labor force. From 20–24 up, the employed are the largest group in every age band.
+- **Unemployed is the hardest class.** It is only 3.3% of the sample, and it is mostly confused with "not in the labor force".
 
-| Property            | Value                 |
-| ------------------- | --------------------- |
-| File format         | CSV                   |
-| Observations        | 180,862 individuals   |
-| Features            | 50 variables          |
-| Unit of observation | Individual respondent |
-| Geographic scope    | Philippines           |
+![Age distribution by employment status](figures/age_distribution_by_employment.png)
 
-The dataset contains **micro-level socio-economic data** describing individuals within sampled households.
+![PCA projection by employment status](figures/pca_projection.png)
 
----
+The clean gaps in the PCA chart are another sign of leakage.
 
-## Data Access
+## Known problems
 
-Due to GitHub file size limitations, the dataset is **not included in this repository**.
+These need the raw data and a rerun, so they are **not fixed yet**:
 
-To reproduce the analysis:
+1. **Leakage**, as described above.
+2. **Technical and college graduates are missing.** The education filter treats degree codes 501–589 and 601–689 as invalid, although the PSA dictionary defines them. "College" in the charts means people who started college without a degree.
+3. **Run 2 uses a different group.** It also drops people whose highest grade is elementary graduate or high school graduate, and it does not apply the 15–65 age filter.
+4. **No survey weights.** National estimates would need `PUFPWGTFIN`.
+5. **Old data.** The survey is from April 2016.
 
-1. Download the dataset from the **Philippine Statistics Authority**.
-2. Place the dataset in:
+## Next steps
 
-```
-data/raw/LFS_PUF_April_2016.csv
-```
+- Fix the education filter and rerun with leak-free features only
+- Compare that model with the "always employed" baseline
+- Check which features matter, using SHAP or permutation importance
+- Use the survey weights for the descriptive charts
 
----
+## Run it yourself
 
-# Feature Groups
+The dataset is not in this repository. Request it from the Philippine Statistics Authority and save it as `data/raw/LFS_PUF_April_2016.csv`.
 
-The dataset includes variables across multiple categories.
-
-## Demographic and Geographic Variables
-
-Examples include:
-
-* Region
-* Province
-* Urban/Rural classification
-* Household size
-* Relationship to household head
-* Sex
-* Age
-* Marital status
-* Education level
-
-These variables capture **population characteristics** relevant to labor participation.
-
----
-
-## Labor Force Participation
-
-Variables describing employment characteristics:
-
-* Whether the individual worked last week
-* Occupation
-* Industry
-* Nature of employment
-* Working hours
-* Class of worker
-* Payment structure
-* Wage information
-
-These provide **core indicators of labor market engagement**.
-
----
-
-## Multiple Jobs and Workload
-
-Additional labor information:
-
-* Number of jobs
-* Total working hours
-* Reasons for limited work hours
-
-These variables capture **underemployment and workload dynamics**.
-
----
-
-## Job Search and Availability
-
-Variables describing unemployment behavior:
-
-* Job search activity
-* Job search method
-* Duration of job search
-* Availability for work
-* Willingness to accept employment
-
-These are essential for **distinguishing unemployed individuals from those outside the labor force**.
-
----
-
-## Previous Work Experience
-
-Historical employment variables:
-
-* Previous occupation
-* Previous industry
-* Recent work experience
-
-These features capture **employment history and skill alignment**.
-
----
-
-# Data Cleaning and Preprocessing
-
-Several preprocessing steps were applied before modeling.
-
-## Handling Missing Values
-
-Survey datasets often contain **structured missing values** because certain questions are only asked depending on previous responses.
-
-Missing fields were standardized to `NaN` to ensure consistent processing.
-
----
-
-## Removing Invalid Observations
-
-Rows with missing values in the **target variable (`PUFNEWEMPSTAT`)** were removed because supervised learning requires labeled observations.
-
----
-
-## Educational Attainment Cleaning
-
-Some entries in `PUFC07_GRADE` did not correspond to valid education codes defined by the PSA data dictionary.
-
-These invalid codes were removed to maintain data integrity.
-
----
-
-## Duplicate Removal
-
-Duplicate records were identified and removed where applicable.
-
----
-
-## Filtering Relevant Population
-
-Survey logic sometimes includes respondents outside the labor force definition.
-
-Filtering steps ensured the dataset reflects **valid respondents for employment classification**.
-
----
-
-# Exploratory Data Analysis
-
-EDA was conducted to understand the relationships between variables and employment status.
-
-Key visualizations include:
-
-* Employment status distribution
-* Age distribution by employment category
-* Education level vs employment status
-* Gender differences in employment
-* Marital status and labor force participation
-* Urban vs rural employment differences
-* Hours worked distribution
-* Job search behavior among unemployed respondents
-* Correlation matrix of numerical variables
-
-These visualizations help reveal **patterns in labor participation and demographic influences**.
-
----
-
-# Feature Engineering
-
-Before modeling, relevant variables were selected and transformed.
-
-Key steps included:
-
-* Encoding categorical variables
-* Handling missing values
-* Standardizing numeric variables
-* Selecting predictive features
-
-These steps prepare the data for **machine learning algorithms**.
-
----
-
-# Dimensionality Reduction
-
-Principal Component Analysis (PCA) was applied to reduce dimensionality and visualize class separation.
-
-PCA helps:
-
-* reduce multicollinearity
-* compress high-dimensional features
-* visualize clusters between employment classes
-
-A 2D PCA projection was used to visualize the separation between:
-
-* employed
-* unemployed
-* not in the labor force
-
----
-
-# Machine Learning Model
-
-A classification model was trained to predict employment status.
-
-The workflow included:
-
-1. Splitting the dataset into training and testing sets
-2. Training a classification model
-3. Evaluating performance using standard metrics
-
-The objective is to determine whether **demographic and labor characteristics can accurately predict employment status**.
-
----
-
-# Model Evaluation
-
-Model performance was evaluated using:
-
-* accuracy
-* confusion matrix
-* classification metrics
-
-These metrics assess the model's ability to distinguish between employment categories.
-
----
-
-# Key Findings and Insights
-
-Several patterns emerged from the exploratory analysis and modeling process.
-
-### Employment Distribution
-
-The majority of individuals in the dataset are classified as **employed**, reflecting the structure of the labor market where unemployment rates remain relatively low relative to labor force participation.
-
-### Demographic Effects
-
-Demographic variables such as **age, sex, and marital status** exhibit observable differences in employment outcomes.
-
-* Older working-age individuals tend to show higher employment rates.
-* Gender differences appear in employment participation.
-* Marital status is associated with labor force participation patterns.
-
-### Education and Labor Market Outcomes
-
-Educational attainment shows a strong relationship with employment status.
-
-Individuals with **higher levels of education** tend to exhibit higher employment participation and more stable employment outcomes.
-
-### Geographic Differences
-
-Urban and rural classifications reveal differences in employment patterns, reflecting structural variations in economic opportunities between regions.
-
-### Work Intensity and Labor Participation
-
-Among employed individuals, the distribution of **hours worked** indicates significant variation in work intensity.
-This may suggest the presence of **underemployment**, a common feature of developing labor markets.
-
-### Job Search Behavior
-
-Among unemployed respondents, job search activity and willingness to work help distinguish individuals actively participating in the labor market from those outside it.
-
-### Feature Relationships
-
-Correlation analysis of numerical variables suggests limited multicollinearity between most predictors, allowing machine learning models to leverage multiple independent signals.
-
-### Dimensionality Reduction
-
-The PCA visualization indicates partial separation between employment categories, suggesting that demographic and labor characteristics contain useful information for classification tasks.
-
-Overall, the analysis demonstrates that **demographic characteristics, education, and labor participation indicators collectively provide predictive signals for employment status classification**.
-
----
-
-# Future Work and Extensions
-
-This project represents an exploratory application of machine learning to labor force survey data. Several extensions could further improve the analysis.
-
-### Advanced Machine Learning Models
-
-Future work could explore additional algorithms such as:
-
-* Random Forest
-* Gradient Boosting (XGBoost / LightGBM)
-* Support Vector Machines
-* Neural Networks
-
-These models may capture more complex nonlinear relationships within the data.
-
-### Hyperparameter Optimization
-
-Model performance could be improved through systematic hyperparameter tuning using techniques such as:
-
-* Grid Search
-* Random Search
-* Bayesian Optimization
-
-### Feature Engineering
-
-Additional features could be constructed to improve predictive power, including:
-
-* interaction terms between demographic variables
-* aggregated household-level characteristics
-* regional economic indicators
-
-### Temporal Analysis
-
-The Labor Force Survey is conducted **quarterly**, which opens opportunities for **time-series analysis of labor market dynamics** across multiple survey waves.
-
-### Policy-Oriented Analysis
-
-Further work could examine how employment outcomes vary across:
-
-* geographic regions
-* education levels
-* gender groups
-
-Such analysis could contribute to **policy discussions on labor market inequality and employment opportunities**.
-
-### Model Interpretability
-
-Interpretability techniques such as **SHAP values or feature importance analysis** could be applied to identify which variables most strongly influence employment status predictions.
-
-These extensions would transform the project from an exploratory analysis into a **more comprehensive labor market modeling study**.
-
----
-
-# Project Structure
-
-```
-lfs2016-labor-market-analysis/
-│
-├── data/
-│   ├── raw/
-│   │   └── README.md
-│   │
-│   └── metadata/
-│       └── lfs_metadata_dictionary.xlsx
-│
-├── notebooks/
-│   └── labor_force_survey_analysis.ipynb
-│
-├── figures/
-│   ├── employment_status_distribution.png
-│   ├── age_distribution_by_employment.png
-│   ├── education_vs_employment.png
-│   ├── employment_by_gender.png
-│   ├── employment_by_marital_status.png
-│   ├── urban_vs_rural_employment.png
-│   ├── hours_worked_distribution.png
-│   ├── job_search_activity.png
-│   ├── correlation_matrix.png
-│   └── pca_projection.png
-│
-├── README.md
-├── requirements.txt
-└── .gitignore
-```
-
----
-
-# Installation
-
-Clone the repository:
-
-```
-git clone https://github.com/yourusername/lfs2016-labor-market-analysis.git
-```
-
-Install dependencies:
-
-```
+```bash
+git clone https://github.com/japorado/lfs2016-labor-market-analysis.git
+cd lfs2016-labor-market-analysis
 pip install -r requirements.txt
+jupyter notebook notebooks/labor-force-survey-analysis.ipynb
 ```
 
-Run the notebook:
+## Files
 
 ```
-jupyter notebook
+├── data/
+│   ├── raw/README.md                         where to put the dataset
+│   └── metadata/lfs_dictionary.xlsx          PSA column names and codes
+├── figures/                                  charts saved by the notebook
+├── notebooks/labor-force-survey-analysis.ipynb
+└── requirements.txt
 ```
 
-Open:
+## Changes since the course submission
 
-```
-notebooks/labor_force_survey_analysis.ipynb
-```
+**December 2026**
 
----
+- Corrected the class names in the legends of the age and PCA charts. The plotted data did not change.
+- Corrected notebook text and tables that did not match the printed results.
+- Rewrote this README to report the results, the leakage and the known problems.
+- Added missing packages to `requirements.txt`.
 
-# Tools and Libraries
+The models were not rerun.
 
-The analysis was conducted using:
+## Contributors
 
-* Python
-* Pandas
-* NumPy
-* Matplotlib
-* Seaborn
-* Scikit-learn
-* Jupyter Notebook
+Jonalaine Aporado, Dustin Daniel Jamias and Vince Jefferson Tadeo
 
-These tools support **data processing, visualization, and machine learning modeling**.
-
----
-
-# Academic Context
-
-This project was completed as part of a **data science coursework requirement**.
-
-The objective was to demonstrate:
-
-* data preprocessing
-* exploratory analysis
-* statistical reasoning
-* machine learning model implementation
-
-using real-world survey microdata.
-
----
-
-# Contributors
-
-This project was developed collaboratively by:
-
-* Jonalaine Aporado
-* Dustin Daniel Jamias
-* Vince Jefferson Tadeo
-
----
-
-# Disclaimer
-
-The dataset used in this project originates from the **Philippine Statistics Authority**.
-All analysis and interpretations presented in this repository are solely for **academic and educational purposes**.
-
----
+The data comes from the Philippine Statistics Authority. The analysis is for academic purposes only.
